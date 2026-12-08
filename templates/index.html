@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11110f">
+  <title>Home Frame</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", sans-serif;
+      background: #11110f;
+      color: #f5f2eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 280px;
+      min-height: 100vh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(ellipse at 50% 42%, #25241f 0, #11110f 68%);
+    }
+
+    header, footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.25rem clamp(1rem, 4vw, 3.5rem);
+    }
+
+    header { color: #c5c0b5; }
+    .header-actions { display: flex; align-items: center; gap: 1.25rem; }
+    .brand { color: #f5f2eb; font-size: 1rem; font-weight: 600; letter-spacing: .04em; }
+    .photo-count, .caption { color: #aaa69c; font-size: .875rem; }
+    .upload-link { color: #d5bd8a; font-size: .875rem; text-decoration: none; }
+    .upload-link:hover { color: #f5f2eb; }
+
+    main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      place-items: center;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+    }
+
+    .stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 100%;
+      min-height: 240px;
+      overflow: hidden;
+      border: 1px solid #ffffff12;
+      border-radius: 12px;
+      background: #090909;
+      box-shadow: 0 24px 80px #0008;
+    }
+
+    .slide-progress {
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 5px;
+      overflow: hidden;
+      background: #ffffff40;
+    }
+
+    .slide-progress[hidden] { display: none; }
+
+    .slide-progress-fill {
+      width: 100%;
+      height: 100%;
+      background: #d5bd8a;
+      transform: scaleX(0);
+      transform-origin: left center;
+      will-change: transform;
+    }
+
+    #photo, #video {
+      display: none;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    #video { background: #090909; }
+
+    .empty-state {
+      padding: 2rem;
+      color: #aaa69c;
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    .empty-state strong { display: block; margin-bottom: .4rem; color: #f5f2eb; }
+
+    footer { flex-wrap: wrap; }
+    .controls { display: flex; align-items: center; gap: .65rem; }
+
+    button {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      border: 1px solid #ffffff24;
+      border-radius: 8px;
+      background: #ffffff0a;
+      color: #f5f2eb;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: #ffffff18; }
+    button:focus-visible { outline: 2px solid #d5bd8a; outline-offset: 3px; }
+    button:disabled { opacity: .4; cursor: default; }
+    .play-button { min-width: 5.5rem; padding: 0 .9rem; }
+
+    @media (max-width: 520px) {
+      header, footer { padding: 1rem; }
+      footer { justify-content: center; }
+      .caption { flex-basis: 100%; text-align: center; }
+      .stage { border-radius: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Home Frame</div>
+    <div class="header-actions">
+      <a class="upload-link" href="/upload">Upload media</a>
+      <div class="photo-count" id="photo-count" aria-live="polite">Loading photos…</div>
+    </div>
+  </header>
+  <main>
+    <section class="stage" aria-label="Photo slideshow">
+      <div class="slide-progress" id="slide-progress" role="progressbar"
+        aria-label="Time until next slide" aria-valuemin="0" aria-valuemax="100"
+        aria-valuenow="0" hidden>
+        <div class="slide-progress-fill" id="slide-progress-fill"></div>
+      </div>
+      <img id="photo" alt="">
+      <video id="video" muted playsinline preload="metadata"></video>
+      <div class="empty-state" id="empty-state" role="status" hidden></div>
+    </section>
+  </main>
+  <footer>
+    <div class="caption" id="caption" aria-live="polite"></div>
+    <nav class="controls" aria-label="Slideshow controls">
+      <button id="previous" type="button" aria-label="Previous photo" title="Previous photo">←</button>
+      <button class="play-button" id="toggle" type="button">Pause</button>
+      <button id="next" type="button" aria-label="Next photo" title="Next photo">→</button>
+      <button id="sound" type="button" aria-label="Turn video sound on" title="Turn video sound on" hidden>Sound off</button>
+      <button id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button>
+    </nav>
+  </footer>
+  <script>
+    const photo = document.getElementById("photo");
+    const video = document.getElementById("video");
+    const slideProgress = document.getElementById("slide-progress");
+    const slideProgressFill = document.getElementById("slide-progress-fill");
+    const photoCount = document.getElementById("photo-count");
+    const caption = document.getElementById("caption");
+    const emptyState = document.getElementById("empty-state");
+    const previousButton = document.getElementById("previous");
+    const nextButton = document.getElementById("next");
+    const toggleButton = document.getElementById("toggle");
+    const soundButton = document.getElementById("sound");
+    const fullscreenButton = document.getElementById("fullscreen");
+
+    let mediaItems = [];
+    let currentIndex = 0;
+    let isPlaying = true;
+    let timer;
+    let progressFrame;
+    let countdownStartedAt = 0;
+    let remainingMs = 10000;
+    const slideDurationMs = 10000;
+
+    function isVideo(filename) {
+      return filename.toLowerCase().endsWith(".mp4");
+    }
+
+    function showMedia(index) {
+      currentIndex = (index + mediaItems.length) % mediaItems.length;
+      const filename = mediaItems[currentIndex];
+      const videoSelected = isVideo(filename);
+      window.clearTimeout(timer);
+      emptyState.hidden = true;
+      photo.style.display = videoSelected ? "none" : "block";
+      video.style.display = videoSelected ? "block" : "none";
+      soundButton.hidden = !videoSelected;
+
+      if (videoSelected) {
+        photo.removeAttribute("src");
+        video.src = `/photos/${encodeURIComponent(filename)}`;
+        video.muted = true;
+        soundButton.textContent = "Sound off";
+        soundButton.setAttribute("aria-label", "Turn video sound on");
+        if (isPlaying) {
+          video.play().catch(() => {
+            isPlaying = false;
+            toggleButton.textContent = "Play";
+          });
+        }
+      } else {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        photo.src = `/photos/${encodeURIComponent(filename)}`;
+        photo.alt = filename;
+      }
+
+      caption.textContent = filename;
+      photoCount.textContent = `${currentIndex + 1} / ${mediaItems.length}`;
+      resetTimer(true);
+    }
+
+    function stopTimer() {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(progressFrame);
+      if (countdownStartedAt) {
+        remainingMs = Math.max(0, remainingMs - (performance.now() - countdownStartedAt));
+        countdownStartedAt = 0;
+      }
+    }
+
+    function setProgress(progress) {
+      slideProgressFill.style.transform = `scaleX(${progress})`;
+      slideProgress.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+    }
+
+    function updateVideoProgress() {
+      const duration = video.duration;
+      const progress = Number.isFinite(duration) && duration > 0
+        ? Math.min(video.currentTime / duration, 1)
+        : 0;
+      setProgress(progress);
+    }
+
+    function resetTimer(resetCountdown = false) {
+      stopTimer();
+      if (resetCountdown) remainingMs = slideDurationMs;
+
+      const currentIsVideo = isVideo(mediaItems[currentIndex] || "");
+      const hasTimedImage = mediaItems.length > 1 && !currentIsVideo;
+      slideProgress.hidden = !currentIsVideo && !hasTimedImage;
+
+      if (currentIsVideo) {
+        updateVideoProgress();
+        if (!isPlaying) return;
+
+        function animateVideoProgress() {
+          updateVideoProgress();
+          if (isPlaying && !video.ended) {
+            progressFrame = window.requestAnimationFrame(animateVideoProgress);
+          }
+        }
+
+        progressFrame = window.requestAnimationFrame(animateVideoProgress);
+        return;
+      }
+
+      if (!hasTimedImage) return;
+
+      setProgress(1 - remainingMs / slideDurationMs);
+      if (!isPlaying) return;
+
+      countdownStartedAt = performance.now();
+      timer = window.setTimeout(() => showMedia(currentIndex + 1), remainingMs);
+
+      function animateProgress() {
+        const elapsed = performance.now() - countdownStartedAt;
+        const timeLeft = Math.max(0, remainingMs - elapsed);
+        setProgress(1 - timeLeft / slideDurationMs);
+        if (timeLeft > 0) {
+          progressFrame = window.requestAnimationFrame(animateProgress);
+        }
+      }
+
+      progressFrame = window.requestAnimationFrame(animateProgress);
+    }
+
+    function moveMedia(step) {
+      if (!mediaItems.length) return;
+      showMedia(currentIndex + step);
+    }
+
+    async function startSlideshow() {
+      try {
+        const response = await fetch("/api/media");
+        if (!response.ok) throw new Error(`Media list request failed (${response.status})`);
+        mediaItems = await response.json();
+
+        if (!mediaItems.length) {
+          photoCount.textContent = "No media yet";
+          emptyState.innerHTML = "<strong>Your frame is ready.</strong>Add JPG, PNG, GIF, BMP, WebP, or MP4 files to the photos folder, then refresh.";
+          emptyState.hidden = false;
+          previousButton.disabled = true;
+          nextButton.disabled = true;
+          toggleButton.disabled = true;
+          return;
+        }
+
+        showMedia(0);
+      } catch (error) {
+        photoCount.textContent = "Could not load media";
+        emptyState.textContent = error.message;
+        emptyState.hidden = false;
+      }
+    }
+
+    previousButton.addEventListener("click", () => moveMedia(-1));
+    nextButton.addEventListener("click", () => moveMedia(1));
+    toggleButton.addEventListener("click", () => {
+      isPlaying = !isPlaying;
+      toggleButton.textContent = isPlaying ? "Pause" : "Play";
+      if (isVideo(mediaItems[currentIndex] || "")) {
+        if (isPlaying) {
+          video.play().catch(() => {
+            isPlaying = false;
+            toggleButton.textContent = "Play";
+          });
+        } else {
+          video.pause();
+        }
+      }
+      resetTimer();
+    });
+    soundButton.addEventListener("click", () => {
+      video.muted = !video.muted;
+      soundButton.textContent = video.muted ? "Sound off" : "Sound on";
+      soundButton.setAttribute("aria-label", video.muted ? "Turn video sound on" : "Mute video");
+    });
+    video.addEventListener("ended", () => {
+      if (isPlaying) showMedia(currentIndex + 1);
+    });
+    video.addEventListener("error", () => {
+      if (!isVideo(mediaItems[currentIndex] || "")) return;
+      isPlaying = false;
+      toggleButton.textContent = "Play";
+      stopTimer();
+      slideProgress.hidden = true;
+      video.style.display = "none";
+      emptyState.textContent = "This video could not be played. Try an MP4 encoded with H.264 video and AAC audio.";
+      emptyState.hidden = false;
+    });
+    fullscreenButton.addEventListener("click", async () => {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") moveMedia(-1);
+      if (event.key === "ArrowRight") moveMedia(1);
+      if (event.code === "Space" && event.target.tagName !== "BUTTON") {
+        event.preventDefault();
+        toggleButton.click();
+      }
+    });
+
+    startSlideshow();
+  </script>
+</body>
+</html>

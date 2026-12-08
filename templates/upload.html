@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11110f">
+  <title>Upload media - Home Frame</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", sans-serif;
+      background: #11110f;
+      color: #f5f2eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 280px;
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 1.25rem;
+      background: radial-gradient(ellipse at 50% 30%, #25241f 0, #11110f 68%);
+    }
+
+    main {
+      width: min(100%, 34rem);
+      padding: clamp(1.25rem, 5vw, 2.5rem);
+      border: 1px solid #ffffff18;
+      border-radius: 14px;
+      background: #171714;
+      box-shadow: 0 24px 80px #0008;
+    }
+
+    a { color: #d5bd8a; text-decoration: none; }
+    a:hover { color: #f5f2eb; }
+    h1 { margin: 0 0 .5rem; font-size: clamp(1.5rem, 5vw, 2rem); }
+    p { color: #aaa69c; line-height: 1.55; }
+    .back-link { display: inline-block; margin-bottom: 1.75rem; font-size: .9rem; }
+    label { display: block; margin: 1.25rem 0 .5rem; font-size: .95rem; }
+
+    input[type="password"], input[type="file"] {
+      width: 100%;
+      min-height: 3rem;
+      padding: .8rem;
+      border: 1px solid #ffffff2a;
+      border-radius: 8px;
+      background: #0e0e0d;
+      color: #f5f2eb;
+      font: inherit;
+    }
+
+    input[type="file"] { min-height: 4rem; }
+    button {
+      width: 100%;
+      min-height: 3rem;
+      margin-top: 1.25rem;
+      border: 0;
+      border-radius: 8px;
+      background: #d5bd8a;
+      color: #171714;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: #e4d2aa; }
+    button:disabled { opacity: .5; cursor: wait; }
+    :focus-visible { outline: 2px solid #d5bd8a; outline-offset: 3px; }
+    #status { min-height: 1.5rem; margin-bottom: 0; }
+    .warning { color: #f0bf75; }
+    .help { margin: .55rem 0 0; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back-link" href="/">&larr; Back to slideshow</a>
+    <h1>Upload media</h1>
+    <p>Select photos or MP4 videos from your phone. Videos must be 25 seconds
+      or shorter. You can select multiple files at once.</p>
+    {% if not upload_enabled %}
+    <p class="warning" role="alert">Uploads are disabled. Set the UPLOAD_PIN
+      environment variable on the server, then restart it.</p>
+    {% endif %}
+    <form id="upload-form">
+      <label for="pin">Upload PIN</label>
+      <input id="pin" name="pin" type="password" autocomplete="current-password"
+        required {% if not upload_enabled %}disabled{% endif %}>
+
+      <label for="files">Photos and videos</label>
+      <input id="files" name="files" type="file" multiple
+        accept=".bmp,.gif,.jpeg,.jpg,.png,.webp,.mp4,image/bmp,image/gif,image/jpeg,image/png,image/webp,video/mp4"
+        required {% if not upload_enabled %}disabled{% endif %}>
+      <p class="help">Up to 500 MB per file and 2 GB per upload batch. The
+        25-second video check runs in this browser and can be bypassed.</p>
+      <button id="submit" type="submit" {% if not upload_enabled %}disabled{% endif %}>Upload selected files</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const form = document.getElementById("upload-form");
+    const pinInput = document.getElementById("pin");
+    const fileInput = document.getElementById("files");
+    const submitButton = document.getElementById("submit");
+    const status = document.getElementById("status");
+    const maxFileBytes = 500 * 1024 * 1024;
+    const maxBatchBytes = 2 * 1024 * 1024 * 1024;
+    const maxVideoSeconds = 25;
+
+    function readVideoDuration(file) {
+      const objectUrl = URL.createObjectURL(file);
+      return new Promise((resolve, reject) => {
+        const probe = document.createElement("video");
+        probe.preload = "metadata";
+        probe.onloadedmetadata = () => {
+          URL.revokeObjectURL(objectUrl);
+          if (!Number.isFinite(probe.duration)) {
+            reject(new Error(`Could not read the duration of ${file.name}.`));
+          } else {
+            resolve(probe.duration);
+          }
+        };
+        probe.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error(`Could not read the duration of ${file.name}.`));
+        };
+        probe.src = objectUrl;
+      });
+    }
+
+    function uploadFiles(files, pin) {
+      return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        const body = new FormData();
+        for (const file of files) body.append("files", file, file.name);
+
+        request.open("POST", "/api/upload");
+        request.setRequestHeader("X-Upload-Pin", pin);
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            status.textContent = `Uploading… ${Math.round(event.loaded / event.total * 100)}%`;
+          } else {
+            status.textContent = "Uploading…";
+          }
+        };
+        request.onload = () => {
+          let result;
+          try {
+            result = JSON.parse(request.responseText);
+          } catch {
+            reject(new Error(`Upload failed (${request.status}).`));
+            return;
+          }
+          if (request.status >= 200 && request.status < 300) {
+            resolve(result);
+          } else {
+            reject(new Error(result.error || `Upload failed (${request.status}).`));
+          }
+        };
+        request.onerror = () => reject(new Error("Network error while uploading. Check the connection and try again."));
+        request.onabort = () => reject(new Error("Upload was cancelled."));
+        request.send(body);
+      });
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const files = Array.from(fileInput.files);
+      if (!files.length) {
+        status.textContent = "Choose at least one file.";
+        return;
+      }
+
+      let totalBytes = 0;
+      for (const file of files) {
+        totalBytes += file.size;
+        if (file.size > maxFileBytes) {
+          status.textContent = `${file.name} is larger than the 500 MB per-file limit.`;
+          return;
+        }
+      }
+      if (totalBytes > maxBatchBytes) {
+        status.textContent = "The selected files exceed the 2 GB batch limit.";
+        return;
+      }
+
+      submitButton.disabled = true;
+      try {
+        for (const file of files) {
+          if (file.name.toLowerCase().endsWith(".mp4")) {
+            status.textContent = `Checking video length: ${file.name}`;
+            const duration = await readVideoDuration(file);
+            if (duration > maxVideoSeconds) {
+              throw new Error(`${file.name} is longer than 25 seconds.`);
+            }
+          }
+        }
+
+        status.textContent = "Preparing upload…";
+        const result = await uploadFiles(files, pinInput.value);
+        status.textContent = `Uploaded ${result.uploaded.length} file${result.uploaded.length === 1 ? "" : "s"}. Return to the slideshow to view them.`;
+        form.reset();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
